@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pathfinding Visualizer</title>
+<style>
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: #ffffff;
+    color: #222222;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  p.subtitle {
+    color: #555555;
+    margin-top: 0;
+    margin-bottom: 16px;
+    font-size: 14px;
+  }
+
+  #toolbar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  button {
+    padding: 8px 14px;
+    font-size: 14px;
+    border: 1px solid #999999;
+    background: #f5f5f5;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+
+  button:hover {
+    background: #e8e8e8;
+  }
+
+  button.active {
+    background: #333333;
+    color: #ffffff;
+    border-color: #333333;
+  }
+
+  #status {
+    margin-bottom: 12px;
+    font-size: 14px;
+    color: #444444;
+    min-height: 18px;
+  }
+
+  #grid {
+    display: grid;
+    border: 1px solid #999999;
+  }
+
+  .cell {
+    width: 26px;
+    height: 26px;
+    box-sizing: border-box;
+    border: 1px solid #dddddd;
+    background: #ffffff;
+  }
+
+  .wall     { background: #333333; }
+  .start    { background: #2e7d32; }
+  .end      { background: #c62828; }
+  .visited  { background: #d6e4f0; }
+  .path     { background: #f9a825; }
+
+  #legend {
+    margin-top: 14px;
+    font-size: 13px;
+    color: #444444;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #bbbbbb;
+    display: inline-block;
+  }
+</style>
+</head>
+<body>
+
+  <h1>Pathfinding Visualizer</h1>
+  <p class="subtitle">Set a start and end point, add some walls, then find the shortest path with Dijkstra's algorithm.</p>
+
+  <div id="toolbar">
+    <button id="btnStart" class="mode-btn">Set Start</button>
+    <button id="btnEnd" class="mode-btn">Set End</button>
+    <button id="btnWall" class="mode-btn">Add Wall</button>
+    <button id="btnClearWalls">Clear Walls</button>
+    <button id="btnReset">Reset Grid</button>
+    <button id="btnFind">Find Shortest Path</button>
+  </div>
+
+  <div id="status">Mode: Add Wall (click a button above to change mode)</div>
+
+  <div id="grid"></div>
+
+  <div id="legend">
+    <div class="legend-item"><span class="swatch start"></span> Start</div>
+    <div class="legend-item"><span class="swatch end"></span> End</div>
+    <div class="legend-item"><span class="swatch wall"></span> Wall</div>
+    <div class="legend-item"><span class="swatch visited"></span> Explored</div>
+    <div class="legend-item"><span class="swatch path"></span> Shortest Path</div>
+  </div>
+
+<script>
+const ROWS = 15;
+const COLS = 25;
+
+let start = null;
+let end = null;
+let walls = new Set();
+let mode = "wall";
+
+const gridEl = document.getElementById("grid");
+const statusEl = document.getElementById("status");
+
+gridEl.style.gridTemplateColumns = `repeat(${COLS}, 26px)`;
+
+function cellKey(r, c) {
+  return r + "," + c;
+}
+
+function buildGrid() {
+  gridEl.innerHTML = "";
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+      cell.addEventListener("click", () => onCellClick(r, c));
+      gridEl.appendChild(cell);
+    }
+  }
+}
+
+function getCellEl(r, c) {
+  return gridEl.children[r * COLS + c];
+}
+
+function renderGrid(visitedList = [], pathList = []) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const el = getCellEl(r, c);
+      el.className = "cell";
+    }
+  }
+
+  visitedList.forEach(([r, c]) => getCellEl(r, c).classList.add("visited"));
+  pathList.forEach(([r, c]) => getCellEl(r, c).classList.add("path"));
+  walls.forEach(key => {
+    const [r, c] = key.split(",").map(Number);
+    getCellEl(r, c).classList.add("wall");
+  });
+  if (start) getCellEl(start.row, start.col).classList.add("start");
+  if (end) getCellEl(end.row, end.col).classList.add("end");
+}
+
+function onCellClick(r, c) {
+  const key = cellKey(r, c);
+
+  if (mode === "start") {
+    start = { row: r, col: c };
+    walls.delete(key);
+  } else if (mode === "end") {
+    end = { row: r, col: c };
+    walls.delete(key);
+  } else if (mode === "wall") {
+    if ((start && start.row === r && start.col === c) ||
+        (end && end.row === r && end.col === c)) {
+      return;
+    }
+    if (walls.has(key)) {
+      walls.delete(key);
+    } else {
+      walls.add(key);
+    }
+  }
+  renderGrid();
+}
+
+function setMode(newMode, label) {
+  mode = newMode;
+  statusEl.textContent = "Mode: " + label + " (click cells in the grid)";
+  document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+  document.getElementById(
+    newMode === "start" ? "btnStart" : newMode === "end" ? "btnEnd" : "btnWall"
+  ).classList.add("active");
+}
+
+document.getElementById("btnStart").addEventListener("click", () => setMode("start", "Set Start"));
+document.getElementById("btnEnd").addEventListener("click", () => setMode("end", "Set End"));
+document.getElementById("btnWall").addEventListener("click", () => setMode("wall", "Add Wall"));
+
+document.getElementById("btnClearWalls").addEventListener("click", () => {
+  walls.clear();
+  renderGrid();
+});
+
+document.getElementById("btnReset").addEventListener("click", () => {
+  start = null;
+  end = null;
+  walls.clear();
+  statusEl.textContent = "Grid reset. Mode: " + mode;
+  renderGrid();
+});
+
+document.getElementById("btnFind").addEventListener("click", async () => {
+  if (!start || !end) {
+    statusEl.textContent = "Please set both a start and an end point first.";
+    return;
+  }
+
+  statusEl.textContent = "Asking the backend to run Dijkstra's algorithm...";
+
+  const requestBody = {
+    rows: ROWS,
+    cols: COLS,
+    start: [start.row, start.col],
+    end: [end.row, end.col],
+    walls: Array.from(walls).map(key => key.split(",").map(Number))
+  };
+
+  try {
+    const response = await fetch("/dijkstra", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody)
+    });
+
+    const data = await response.json();
+
+    if (!data.found) {
+      statusEl.textContent = "No path exists between start and end.";
+      renderGrid(data.visitedOrder || []);
+      return;
+    }
+
+    statusEl.textContent = `Path found! Length: ${data.path.length - 1} steps.`;
+
+    renderGrid([], []);
+    let i = 0;
+    const visited = data.visitedOrder;
+    const revealVisited = setInterval(() => {
+      if (i >= visited.length) {
+        clearInterval(revealVisited);
+        renderGrid(visited, data.path);
+        return;
+      }
+      renderGrid(visited.slice(0, i + 1), []);
+      i++;
+    }, 8);
+
+  } catch (err) {
+    statusEl.textContent = "Could not reach the backend. Is the server running?";
+    console.error(err);
+  }
+});
+
+buildGrid();
+setMode("wall", "Add Wall");
+</script>
+</body>
+</html>
